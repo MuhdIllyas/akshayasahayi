@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.rounded.BatteryFull
+import androidx.compose.material.icons.rounded.BatterySaver
 import androidx.compose.material.icons.rounded.CurrencyRupee
 import androidx.compose.material.icons.rounded.Message
 import androidx.compose.material.icons.rounded.QrCodeScanner
@@ -36,6 +37,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.akshayasahayi.companion.utils.Outbox
+import com.akshayasahayi.companion.utils.HardwareUtils
+import com.akshayasahayi.companion.api.SocketHandler
+import android.net.Uri
+import com.akshayasahayi.companion.services.UpiNotificationListener
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.akshayasahayi.companion.ui.viewmodel.DashboardViewModel
 import androidx.compose.foundation.border
@@ -87,6 +92,13 @@ fun DashboardScreen(
     fun hasNotificationAccess() =
         NotificationManagerCompat.getEnabledListenerPackages(context).contains(context.packageName)
     var isUpiAlertsActive by remember { mutableStateOf(hasNotificationAccess()) }
+    val isReaderConnected by UpiNotificationListener.connected.collectAsState()
+
+    // The live connection that forwards SMS and payments (not just the heartbeat)
+    val isSocketConnected by SocketHandler.isConnected.collectAsState()
+
+    // Battery saving left off for this app, so it keeps running while the phone is idle
+    var isBatteryUnrestricted by remember { mutableStateOf(HardwareUtils.isBatteryUnrestricted(context)) }
 
     // Re-check permissions whenever the user comes back from Settings
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
@@ -95,6 +107,7 @@ fun DashboardScreen(
         ) == PackageManager.PERMISSION_GRANTED
         viewModel.setSmsGatewayStatus(hasSmsPermission)
         isUpiAlertsActive = hasNotificationAccess()
+        isBatteryUnrestricted = HardwareUtils.isBatteryUnrestricted(context)
         Outbox.init(context)
     }
 
@@ -173,9 +186,39 @@ fun DashboardScreen(
 
             ModernStatusCard(
                 title = "CRM Cloud Server",
-                subtitle = if (isServerConnected) "Socket connected securely" else "Reconnecting to server...",
+                subtitle = when {
+                    isSocketConnected -> "Connected, forwarding live"
+                    isServerConnected -> "Reconnecting… messages wait on the phone"
+                    else -> "Reconnecting to server..."
+                },
                 icon = Icons.Rounded.Router,
-                isActive = isServerConnected
+                isActive = isSocketConnected
+            )
+
+            ModernStatusCard(
+                title = "Keep running in background",
+                subtitle = if (isBatteryUnrestricted) "Battery saving is off for this app"
+                    else "Tap and choose Allow, so payments aren't missed when the phone is idle",
+                icon = Icons.Rounded.BatterySaver,
+                isActive = isBatteryUnrestricted,
+                customStatusText = if (isBatteryUnrestricted) "On" else "Off",
+                onClick = {
+                    if (!isBatteryUnrestricted) {
+                        // Android's own "Allow this app to always run in the background?" box
+                        val ask = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                            .setData(Uri.parse("package:${context.packageName}"))
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        try {
+                            context.startActivity(ask)
+                        } catch (e: Exception) {
+                            // Some phones hide that box: open the battery settings list instead
+                            context.startActivity(
+                                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        }
+                    }
+                }
             )
 
             // --- Section 2: Gateways ---
@@ -192,7 +235,7 @@ fun DashboardScreen(
                 title = "SMS Gateway",
                 subtitle = when {
                     !isSmsGatewayActive -> "Tap to grant SMS permissions"
-                    pendingCount > 0 -> "$pendingCount message(s) waiting to send"
+                    pendingCount > 0 -> "$pendingCount message(s) waiting to send (SMS and payments)"
                     else -> "Forwarding OTPs and bank credit SMS"
                 },
                 icon = Icons.Rounded.Message,
@@ -208,10 +251,13 @@ fun DashboardScreen(
 
             ModernStatusCard(
                 title = "UPI Payment Alerts",
-                subtitle = if (isUpiAlertsActive) "Reading GPay / Paytm / PhonePe payments"
-                           else "Tap to allow notification access",
+                subtitle = when {
+                    !isUpiAlertsActive -> "Tap to allow notification access"
+                    !isReaderConnected -> "Reconnecting… if this stays, tap and switch access off and on"
+                    else -> "Reading GPay / Paytm / PhonePe payments"
+                },
                 icon = Icons.Rounded.CurrencyRupee,
-                isActive = isUpiAlertsActive,
+                isActive = isUpiAlertsActive && isReaderConnected,
                 onClick = {
                     // Opens Settings → Notification access; turn on "Akshaya Companion"
                     context.startActivity(

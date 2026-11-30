@@ -17,6 +17,10 @@ class SmsReceiver : BroadcastReceiver() {
         val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent) ?: return
         if (parts.isEmpty()) return
 
+        // The Messages app will show a notification for this SMS; if the UPI
+        // notification reader doesn't see it, NotificationReader restarts it.
+        NotificationReader.smsSeen()
+
         // A long SMS (bank credit alerts often are) arrives in several parts.
         // Join the parts from the same sender back into one message.
         val bySender = linkedMapOf<String, StringBuilder>()

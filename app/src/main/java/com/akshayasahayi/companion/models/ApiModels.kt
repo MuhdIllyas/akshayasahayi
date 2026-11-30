@@ -19,10 +19,20 @@ data class PairResponse(
     @SerializedName("centre_name") val centreName: String
 )
 
-// What we send every 60 seconds
+// What we send every 60 seconds. The status fields are left out (null) by
+// the dashboard screen; the background service fills them in.
 data class HeartbeatRequest(
     @SerializedName("batteryLevel") val batteryLevel: Int,
-    @SerializedName("networkStatus") val networkStatus: String
+    @SerializedName("networkStatus") val networkStatus: String,
+    @SerializedName("appVersion") val appVersion: String? = null,
+    @SerializedName("notificationAccess") val notificationAccess: Boolean? = null,
+    @SerializedName("readerConnected") val readerConnected: Boolean? = null,
+    @SerializedName("lastPaymentNotificationAt") val lastPaymentNotificationAt: Long? = null,
+    @SerializedName("lastAnyNotificationAt") val lastAnyNotificationAt: Long? = null,
+    @SerializedName("socketConnected") val socketConnected: Boolean? = null,
+    @SerializedName("outboxPending") val outboxPending: Int? = null,
+    @SerializedName("recoveredPayments") val recoveredPayments: Int? = null,
+    @SerializedName("batteryUnrestricted") val batteryUnrestricted: Boolean? = null
 )
 
 // A generic success response from the server

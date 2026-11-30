@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
+import android.os.PowerManager
 
 object HardwareUtils {
 
@@ -30,5 +31,14 @@ object HardwareUtils {
         } else {
             (level * 100 / scale.toFloat()).toInt()
         }
+    }
+
+    /**
+     * True when Android's battery saving leaves this app alone ("Unrestricted"),
+     * so it can keep its server connection while the phone sits idle.
+     */
+    fun isBatteryUnrestricted(context: Context): Boolean {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return false
+        return pm.isIgnoringBatteryOptimizations(context.packageName)
     }
 }

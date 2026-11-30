@@ -15,7 +15,39 @@ object SocketHandler {
     private val _isConnected = MutableStateFlow(false)
     val isConnected = _isConnected.asStateFlow()
 
+    private var token: String? = null
+    // When the connection was last seen down (0 = connected)
+    @Volatile private var downSince = 0L
+    private const val REBUILD_AFTER_MS = 3 * 60 * 1000L
+
+    /**
+     * Called every minute by the gateway service. The socket library retries a
+     * dropped connection by itself, except when the server turned the phone away
+     * (e.g. during a server restart): then it stops for good and nothing is sent
+     * until the app restarts. So: if not connected, ask it to connect again; if it
+     * has been down for 3 minutes, throw the socket away and make a new one.
+     */
+    fun ensureConnected() {
+        val socket = mSocket ?: return
+        if (socket.connected()) {
+            downSince = 0L
+            return
+        }
+        val now = System.currentTimeMillis()
+        if (downSince == 0L) downSince = now
+        if (now - downSince > REBUILD_AFTER_MS) {
+            val t = token ?: return
+            println("Socket down for ${(now - downSince) / 1000}s, rebuilding it")
+            closeConnection()
+            downSince = now
+            establishConnection(t)
+        } else {
+            try { socket.connect() } catch (e: Exception) { e.printStackTrace() }
+        }
+    }
+
     fun establishConnection(token: String) {
+        this.token = token
         try {
             // Already created (connected, or reconnecting by itself): do nothing.
             // Creating a second socket here would leave the first one running.
@@ -34,6 +66,7 @@ object SocketHandler {
             // Listeners for connection state
             mSocket?.on(Socket.EVENT_CONNECT) {
                 _isConnected.value = true
+                downSince = 0L
                 // Send anything that arrived while we were offline
                 Outbox.flush()
             }
